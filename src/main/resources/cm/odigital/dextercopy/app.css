@@ -1,0 +1,93 @@
+/* DexterCopy - light, high contrast desktop styling. */
+
+.root {
+    -fx-font-family: "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
+    -fx-font-size: 12.5px;
+    -fx-background-color: #f4f6f8;
+}
+
+.app-title {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #16202c;
+}
+
+.app-subtitle {
+    -fx-text-fill: #5d6b7a;
+}
+
+.card {
+    -fx-background-color: white;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-border-color: #e1e6ec;
+    -fx-padding: 12 14 12 14;
+}
+
+.card-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: #22303f;
+}
+
+.hint {
+    -fx-text-fill: #7d8b99;
+    -fx-font-size: 11.5px;
+}
+
+.status {
+    -fx-text-fill: #22303f;
+    -fx-font-weight: bold;
+}
+
+.primary {
+    -fx-background-color: #1f6feb;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-background-radius: 8;
+    -fx-padding: 8 22 8 22;
+}
+
+.primary:hover {
+    -fx-background-color: #1a5fd0;
+}
+
+.primary:disabled {
+    -fx-opacity: 0.5;
+}
+
+.danger {
+    -fx-background-color: #d9534f;
+    -fx-text-fill: white;
+    -fx-background-radius: 8;
+    -fx-padding: 8 18 8 18;
+}
+
+.danger:hover {
+    -fx-background-color: #c9302c;
+}
+
+.progress-bar > .track {
+    -fx-background-color: #e4e9ef;
+    -fx-background-radius: 6;
+}
+
+.progress-bar > .bar {
+    -fx-background-color: linear-gradient(to right, #1f6feb, #38bdf8);
+    -fx-background-radius: 6;
+    -fx-padding: 5;
+}
+
+.log {
+    -fx-font-family: "Cascadia Mono", "Consolas", "Menlo", monospace;
+    -fx-font-size: 11.5px;
+}
+
+.table-view {
+    -fx-background-color: transparent;
+    -fx-border-color: #e8edf2;
+    -fx-border-radius: 8;
+}
+
+.table-view .column-header-background {
+    -fx-background-color: #f7f9fb;
+}

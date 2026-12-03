@@ -1,14 +1,13 @@
 /**
  * DexterCopy - high-throughput copy / move utility.
  *
- * <p>The module deliberately requires only {@code javafx.controls} and
- * {@code javafx.fxml}: the previous descriptor pulled in a game engine, a
- * charting library and four other UI toolkits that the application never used.</p>
+ * <p>{@code javafx.controls} brings in {@code javafx.graphics} (stage, scene,
+ * animation) transitively; {@code java.desktop} is needed for the "open
+ * destination" action.</p>
  */
 module cm.odigital.dextercopy {
     requires javafx.controls;
-    requires javafx.fxml;
+    requires java.desktop;
 
-    opens cm.odigital.dextercopy to javafx.fxml;
     exports cm.odigital.dextercopy;
 }
