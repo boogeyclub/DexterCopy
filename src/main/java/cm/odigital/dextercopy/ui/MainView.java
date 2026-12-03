@@ -705,7 +705,7 @@ public final class MainView extends BorderPane {
     private void updateControls() {
         boolean locked = running || scanning;
         addFilesButton.setDisable(locked);
-        addFolderButton.setDisable(value);
+        addFolderButton.setDisable(locked);
         removeButton.setDisable(locked);
         clearButton.setDisable(locked);
         browseButton.setDisable(locked);
