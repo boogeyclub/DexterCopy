@@ -51,6 +51,7 @@
                     <!-- The main sources are a JPMS module; tests run on the class path
                          so JUnit does not have to be patched into the module graph. -->
                     <useModulePath>false</useModulePath>
+                    <failIfNoTests>true</failIfNoTests>
                 </configuration>
             </plugin>
             <plugin>

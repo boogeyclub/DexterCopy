@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to this project. Format loosely follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- `docs/ROADMAP.md`: Robocopy backend, resume, per-item rows, presets, queue, CLI, native packaging.
+
+## [1.0.0] - 2026-12-03
+
+First working version. Replaces the empty IntelliJ JavaFX scaffold.
+
+### Added
+- **Engine** (`cm.odigital.dextercopy.engine`, no JavaFX dependency):
+  - `Planner` walks the selection once and produces a `CopyPlan` with one
+    `CopyItem` per file, the directory list, warnings and a byte total.
+  - `NioCopyEngine` transfers with `FileChannel.transferTo` in configurable
+    chunks over a pool of 1-32 workers, with a buffered fallback for
+    filesystems that stall.
+  - Conflict policies: overwrite, skip, keep both (unique `name (2).ext`).
+  - MOVE uses a rename when source and destination share a volume, otherwise
+    copy + verify + delete, then prunes emptied source folders.
+  - Optional SHA-256 verification, modification-time preservation, one retry
+    for transient locks, cancellation that removes partial files.
+  - Windows long paths via the `\\?\` prefix; case-insensitive path keys.
+- **UI** (`cm.odigital.dextercopy.ui`):
+  - Sources table with add files / add folder / remove / clear and drag & drop.
+  - Destination picker, copy/move switch, conflict policy, workers, buffer,
+    verification and timestamp options.
+  - Progress bar, live speed, ETA, per-file log, Start / Cancel / Open
+    destination.
+  - The job runs on its own thread; worker callbacks never touch JavaFX nodes.
+- **Tests**: 19 JUnit 5 tests over a real temporary directory (copy, move,
+  conflicts, attributes, verification, planning guards, formatting).
+- **CI**: GitHub Actions compiles and tests every push with JDK 21.
+- Documentation: `README.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`,
+  `docs/ROADMAP.md`.
+
+### Fixed
+- `pom.xml` targeted Java 8 (`source`/`target`) while every dependency and
+  `module-info.java` required Java 21, so the project could not compile.
+  Now `maven-compiler-plugin` uses `<release>21</release`.
+- `javafx-maven-plugin` pointed at the wizard's `HelloApplication`; it now runs
+  `cm.odigital.dextercopy.Launcher`.
+- The jar manifest had no `Main-Class`; it now declares the launcher.
+
+### Removed
+- Wizard leftovers: `HelloApplication`, `HelloController`, `hello-view.fxml`.
+- Unused dependencies: ControlsFX, FormsFX, ValidatorFX, Ikonli, BootstrapFX,
+  TilesFX, FXGL, `javafx-web`, `javafx-swing`, `javafx-media`.
+- `.idea/` IDE metadata is no longer tracked.
+
+### Changed
+- `.gitignore` rewritten for Maven/IntelliJ/macOS/Windows build output.
+- `module-info.java` now requires only `javafx.controls` and `java.desktop`.

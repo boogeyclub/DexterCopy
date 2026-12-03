@@ -24,6 +24,13 @@ jobs:
       - name: Build
         run: mvn -B -ntp package
 
+      - name: Test summary
+        if: always()
+        run: |
+          for report in target/surefire-reports/*.txt; do
+            [ -e "$report" ] && grep -H "Tests run" "$report"
+          done || true
+
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:
