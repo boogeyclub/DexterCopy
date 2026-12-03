@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-256.png" width="128" alt="DexterCopy logo">
+</p>
+
 # DexterCopy
 
 A high-speed file and folder **copy / move** utility for Windows, with a native
@@ -106,6 +110,18 @@ src/main/java/cm/odigital/dextercopy/
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | How to use it, every option, troubleshooting |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Robocopy backend, resume, queue, CLI, packaging |
 | [CHANGELOG.md](CHANGELOG.md) | What changed and when |
+
+## Branding
+
+| File | Use |
+| --- | --- |
+| `assets/logo.png` | Master artwork, 1024 x 1024, white background |
+| `assets/logo-512.png`, `logo-256.png`, `logo-128.png` | Rounded, transparent PNGs for docs, stores and README |
+| `assets/logo.ico` | Multi-resolution Windows icon (16, 24, 32, 48, 64, 128, 256) |
+| `src/main/resources/cm/odigital/dextercopy/icon.png` | Window, taskbar and Alt-Tab icon loaded by `DexterCopyApp` |
+
+The mark is a D built from two overlapping documents, a circular transfer arrow
+and three speed streaks - copy, move, speed.
 
 ## Status
 

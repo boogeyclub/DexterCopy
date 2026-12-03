@@ -7,6 +7,9 @@ All notable changes to this project. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Application logo: `assets/logo.png` master artwork, rounded transparent
+  `logo-512/256/128.png`, a multi-resolution `assets/logo.ico` and a window /
+  taskbar icon bundled as `cm/odigital/dextercopy/icon.png`.
 - `docs/ROADMAP.md`: Robocopy backend, resume, per-item rows, presets, queue, CLI, native packaging.
 
 ## [1.0.0] - 2026-12-03
@@ -36,6 +39,7 @@ First working version. Replaces the empty IntelliJ JavaFX scaffold.
 - **Tests**: 19 JUnit 5 tests over a real temporary directory (copy, move,
   conflicts, attributes, verification, planning guards, formatting).
 - **CI**: GitHub Actions compiles and tests every push with JDK 21.
+- Branding assets and a README section describing where each one is used.
 - Documentation: `README.md`, `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`,
   `docs/ROADMAP.md`.
 
