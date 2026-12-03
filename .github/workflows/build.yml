@@ -22,7 +22,7 @@ jobs:
           cache: maven
 
       - name: Build
-        run: mvn -B -ntp -DskipTests package
+        run: mvn -B -ntp package
 
       - name: Upload jar
         uses: actions/upload-artifact@v4
