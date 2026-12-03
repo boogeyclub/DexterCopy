@@ -31,6 +31,7 @@ public final class CopyOptions {
     private int bufferSize = DEFAULT_BUFFER_SIZE;
     private boolean verify = false;
     private boolean preserveTimestamps = true;
+    private ExclusionRules exclusions = ExclusionRules.none();
 
     /**
      * Sensible default worker count: more workers help with many small files,
@@ -93,6 +94,16 @@ public final class CopyOptions {
 
     public CopyOptions setPreserveTimestamps(boolean preserveTimestamps) {
         this.preserveTimestamps = preserveTimestamps;
+        return this;
+    }
+
+    /** Patterns for files and folders that must never be transferred. */
+    public ExclusionRules getExclusions() {
+        return exclusions;
+    }
+
+    public CopyOptions setExclusions(ExclusionRules exclusions) {
+        this.exclusions = exclusions == null ? ExclusionRules.none() : exclusions;
         return this;
     }
 }

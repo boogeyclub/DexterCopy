@@ -30,10 +30,58 @@ On Linux or macOS:
 2. **Pick the destination.** Click *Browse...* or type a path. The folder is
    created if it does not exist.
 3. **Choose Copy or Move.**
-4. **Press Start.** The status bar switches to *Scanning sources...* while the
+4. **Optional: press Preview** to see the exact plan (see below).
+5. **Press Start.** The status bar switches to *Scanning sources...* while the
    tree is measured, then to *Copying...* with a live byte count, speed and ETA.
-5. **Cancel** at any time. The file currently being written is removed and no
+6. **Cancel** at any time. The file currently being written is removed and no
    partial file is left behind.
+
+## Previewing a job
+
+**Preview** scans the selection without touching the disk and shows one row per
+entry:
+
+| Action column | Meaning |
+| --- | --- |
+| `Copy` / `Move` | The file will be transferred to the destination shown. |
+| `Skip (already exists)` | The conflict policy will leave the existing file alone. |
+| `Excluded` | The entry matched one of your exclusion patterns. |
+
+The header summarises files, bytes, folders, skips and exclusions; notes at the
+bottom list anything that looked odd (missing source, unreadable file, symbolic
+link). Pressing **Start copying / Start moving** runs *that* plan, so what you
+saw is exactly what happens, and the tree is not scanned a second time.
+
+Large selections show the first 3 000 rows; the counts always cover everything.
+
+## Exclusions
+
+The **Always exclude** card holds glob patterns, one per line. They apply to
+every copy and move and are saved automatically.
+
+| Pattern | Excludes |
+| --- | --- |
+| `*.tmp` | every file ending in `.tmp`, at any depth |
+| `Thumbs.db` | that file name, at any depth |
+| `node_modules` | that folder at any depth, including its contents |
+| `**/build/**` | any `build` folder and everything below it |
+| `src/generated/**` | only below `src/generated` of the folder being copied |
+| `# comment` | ignored line |
+
+Notes:
+
+* A pattern **without a slash** matches a file or folder *name* anywhere.
+* A pattern **with a slash** matches the path relative to the folder being
+  copied.
+* Matching is case-insensitive on Windows, case-sensitive elsewhere.
+* Excluding a folder skips the whole subtree, so nothing inside is even read.
+* A MOVE leaves excluded files (and their folders) in place - nothing is
+  deleted that was not transferred.
+* Explicitly selected single files are filtered too; the preview and the log say
+  so, which is why "always excluded" really means always.
+
+Patterns live in `%APPDATA%\DexterCopy\exclusions.txt`
+(`~/.dextercopy/exclusions.txt` on macOS/Linux) and can be edited by hand.
 
 ## What ends up where
 

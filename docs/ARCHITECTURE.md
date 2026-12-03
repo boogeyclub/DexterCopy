@@ -42,6 +42,36 @@ future CLI reuse it unchanged.
 Planning first is what makes a *real* progress bar possible: without a byte
 total, an ETA is a guess.
 
+## Exclusions
+
+`ExclusionRules` compiles each line of the exclusions box into a regex once, at
+job start:
+
+* no slash in the pattern -> matched against the **file/folder name**, at any depth;
+* slash in the pattern -> matched against the **path relative to the source**,
+  where `**` spans directories and a trailing `/**` also matches the folder itself;
+* `CASE_INSENSITIVE` on Windows, case-sensitive elsewhere.
+
+The planner consults the rules in `preVisitDirectory` (excluded folder ->
+`SKIP_SUBTREE`, so its contents are never read) and in `visitFile`. Excluded
+entries are recorded in the plan instead of being dropped silently, which is what
+lets the preview show them and the log count them.
+
+Patterns are persisted by `settings.UserSettings` as plain text:
+`%APPDATA%\DexterCopy\exclusions.txt` on Windows, `~/.dextercopy/exclusions.txt`
+elsewhere.
+
+## Preview
+
+`PreviewDialog` renders a `CopyPlan` that was built by the same `Planner` the
+job uses, and its "Start" button calls back into the UI with that very plan
+(`MainView.startWithPlan`). Consequences worth knowing:
+
+* the preview cannot drift from the job - there is a single plan object;
+* planning runs on the `dextercopy-preview` thread, so a 2 TB tree does not
+  freeze the window;
+* row rendering is capped at 3 000 entries while the counts stay exact.
+
 ## Threading model
 
 | Thread | Does |
@@ -78,6 +108,9 @@ Invariants enforced by `Planner`:
 * The destination may not live inside a source folder — that would make the walk
   copy its own output.
 * A file whose target equals its source is skipped, not copied onto itself.
+* Entries matching an `ExclusionRules` pattern are never planned at all: a
+  matching folder is not even walked, and a matching file is only recorded in
+  `CopyPlan.getExcluded()`.
 * With `ConflictPolicy.RENAME`, new names are allocated *sequentially during
   planning*, so two workers can never choose the same `report (2).pdf`.
 

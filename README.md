@@ -28,7 +28,9 @@ control over how hard it works the disk. DexterCopy is built around four ideas:
 - Multiple sources: files, folders, or any mix, added with dialogs or drag & drop
 - One destination folder; structure and empty sub-folders preserved
 - **Copy** or **Move** (same volume = instant rename, otherwise copy + delete)
+- **Preview** the exact plan - every copy, skip and exclusion - before a byte moves, and start from it
 - Conflict policies: overwrite, skip, or keep both (`report (2).pdf`)
+- **Always-exclude rules** (`*.tmp`, `Thumbs.db`, `node_modules`, `**/build/**`), saved per user
 - Parallel workers (1-32) and configurable transfer buffer (1-64 MB)
 - Optional SHA-256 verification and modification-time preservation
 - Live byte count, throughput, ETA, per-file log, cancellation that leaves no
@@ -66,7 +68,8 @@ Tests (19 of them, no display required):
 1. Add sources (*Add files...*, *Add folder...*, or drag & drop).
 2. Choose the destination with *Browse...*.
 3. Pick Copy or Move, and the conflict policy.
-4. Press **Start**. Watch bytes, speed and ETA; press **Cancel** any time.
+4. Press **Preview** to see exactly what will happen, or **Start** to go straight
+   to work. Watch bytes, speed and ETA; press **Cancel** any time.
 
 ```text
 Sources:  C:\Photos\2024\        Destination: D:\Backup\
@@ -97,6 +100,7 @@ src/main/java/cm/odigital/dextercopy/
     ├── CopyEngine.java        interface (pluggable backend)
     ├── NioCopyEngine.java     transferTo + worker pool + cancellation
     ├── CopyOptions.java       mode, conflict policy, workers, buffer, verify
+    ├── ExclusionRules.java    glob patterns for files/folders to never transfer
     ├── PathUtils.java         \\?\ long paths, case-insensitive keys
     ├── Checksums.java         streaming SHA-256
     └── Formats.java           bytes / speed / duration formatting

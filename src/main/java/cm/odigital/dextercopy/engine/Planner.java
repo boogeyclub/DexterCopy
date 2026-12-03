@@ -37,16 +37,16 @@ public final class Planner {
      * @param options     mode, conflict policy and friends
      * @throws PlanException when the selection cannot produce a sensible job
      */
-    public CopyPlan plan(List<Path> sources, Path destination, CopyOptions options) throws PlanException {
+    public CopyPlan plan(List<Path> sources, Path destination, CopyOptions requestedOptions) throws PlanException {
         if (sources == null || sources.isEmpty()) {
             throw new PlanException("Add at least one file or folder first.");
         }
         if (destination == null) {
             throw new PlanException("Choose a destination folder first.");
         }
-        if (options == null) {
-            options = new CopyOptions();
-        }
+        // A final local: the file-tree visitor below captures it, and anonymous
+        // classes may only capture effectively final values.
+        final CopyOptions options = requestedOptions == null ? new CopyOptions() : requestedOptions;
 
         Path dest = destination.toAbsolutePath().normalize();
         if (Files.exists(PathUtils.io(dest)) && !Files.isDirectory(PathUtils.io(dest))) {
@@ -64,6 +64,7 @@ public final class Planner {
         List<CopyItem> items = new ArrayList<>();
         List<Path> directories = new ArrayList<>();
         List<Path> sourceDirectories = new ArrayList<>();
+        List<Path> excluded = new ArrayList<>();
         Set<String> reserved = new HashSet<>();
         long totalBytes = 0L;
 
@@ -72,17 +73,24 @@ public final class Planner {
                 sourceDirectories.add(root);
                 Path rootTarget = dest.resolve(PathUtils.fileName(root));
                 directories.add(rootTarget);
-                totalBytes += collectDirectory(root, rootTarget, options, items, directories, warnings, reserved);
+                totalBytes += collectDirectory(root, rootTarget, options, items, directories, excluded,
+                        warnings, reserved);
+            } else if (options.getExclusions().isExcluded(root, null)) {
+                excluded.add(root);
             } else {
                 Path desired = dest.resolve(PathUtils.fileName(root));
                 totalBytes += addFile(root, desired, sizeOf(root), options, items, warnings, reserved);
             }
         }
 
-        if (items.isEmpty() && warnings.isEmpty()) {
+        if (items.isEmpty() && excluded.size() > 0) {
+            warnings.add(excluded.size() + (excluded.size() == 1 ? " entry was" : " entries were")
+                    + " excluded by your rules, so nothing is left to transfer.");
+        }
+        if (items.isEmpty() && warnings.isEmpty() && excluded.isEmpty()) {
             throw new PlanException("Nothing to transfer: the selection contains no files.");
         }
-        return new CopyPlan(dest, items, directories, sourceDirectories, warnings, totalBytes);
+        return new CopyPlan(dest, items, directories, sourceDirectories, excluded, warnings, totalBytes);
     }
 
     // ---------------------------------------------------------------- sources
@@ -147,6 +155,7 @@ public final class Planner {
                                   final CopyOptions options,
                                   final List<CopyItem> items,
                                   final List<Path> directories,
+                                  final List<Path> excluded,
                                   final List<String> warnings,
                                   final Set<String> reserved) {
         final long[] counted = new long[] {0L};
@@ -157,6 +166,10 @@ public final class Planner {
                         public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                             if (attrs.isSymbolicLink()) {
                                 warnings.add("Skipped linked folder: " + dir);
+                                return FileVisitResult.SKIP_SUBTREE;
+                            }
+                            if (options.getExclusions().isExcluded(dir, root)) {
+                                excluded.add(dir);
                                 return FileVisitResult.SKIP_SUBTREE;
                             }
                             directories.add(rootTarget.resolve(root.relativize(dir)));
@@ -171,6 +184,10 @@ public final class Planner {
                             }
                             if (!attrs.isRegularFile()) {
                                 warnings.add("Skipped special file: " + file);
+                                return FileVisitResult.CONTINUE;
+                            }
+                            if (options.getExclusions().isExcluded(file, root)) {
+                                excluded.add(file);
                                 return FileVisitResult.CONTINUE;
                             }
                             Path target = rootTarget.resolve(root.relativize(file));

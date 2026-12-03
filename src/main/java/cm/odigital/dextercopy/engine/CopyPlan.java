@@ -18,6 +18,7 @@ public final class CopyPlan {
     private final List<CopyItem> items;
     private final List<Path> directories;
     private final List<Path> sourceDirectories;
+    private final List<Path> excluded;
     private final List<String> warnings;
     private final long totalBytes;
 
@@ -25,12 +26,14 @@ public final class CopyPlan {
                     List<CopyItem> items,
                     List<Path> directories,
                     List<Path> sourceDirectories,
+                    List<Path> excluded,
                     List<String> warnings,
                     long totalBytes) {
         this.destination = destination;
         this.items = Collections.unmodifiableList(new ArrayList<>(items));
         this.directories = Collections.unmodifiableList(new ArrayList<>(directories));
         this.sourceDirectories = Collections.unmodifiableList(new ArrayList<>(sourceDirectories));
+        this.excluded = Collections.unmodifiableList(new ArrayList<>(excluded));
         this.warnings = Collections.unmodifiableList(new ArrayList<>(warnings));
         this.totalBytes = totalBytes;
     }
@@ -50,6 +53,15 @@ public final class CopyPlan {
     /** Folder sources, kept so a MOVE job can remove the emptied source trees afterwards. */
     public List<Path> getSourceDirectories() {
         return sourceDirectories;
+    }
+
+    /** Files and folders skipped because of the user's exclusion patterns. */
+    public List<Path> getExcluded() {
+        return excluded;
+    }
+
+    public int getExcludedCount() {
+        return excluded.size();
     }
 
     public List<String> getWarnings() {

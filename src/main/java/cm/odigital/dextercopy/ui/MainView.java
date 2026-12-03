@@ -8,6 +8,7 @@ import cm.odigital.dextercopy.engine.CopyMode;
 import cm.odigital.dextercopy.engine.CopyOptions;
 import cm.odigital.dextercopy.engine.CopyPlan;
 import cm.odigital.dextercopy.engine.CopyResult;
+import cm.odigital.dextercopy.engine.ExclusionRules;
 import cm.odigital.dextercopy.engine.FileFailure;
 import cm.odigital.dextercopy.engine.Formats;
 import cm.odigital.dextercopy.engine.NioCopyEngine;
@@ -15,6 +16,7 @@ import cm.odigital.dextercopy.engine.PathUtils;
 import cm.odigital.dextercopy.engine.PlanException;
 import cm.odigital.dextercopy.engine.Planner;
 import cm.odigital.dextercopy.engine.ProgressListener;
+import cm.odigital.dextercopy.settings.UserSettings;
 
 import java.awt.Desktop;
 import java.io.File;
@@ -28,6 +30,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javafx.animation.AnimationTimer;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -60,6 +63,7 @@ import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 /**
  * The whole window: sources, destination, options, progress and log.
@@ -97,17 +101,22 @@ public final class MainView extends BorderPane {
     private final Button startButton = new Button("Start");
     private final Button cancelButton = new Button("Cancel");
     private final Button openButton = new Button("Open destination");
+    private final Button previewButton = new Button("Preview");
 
     private final ProgressBar progressBar = new ProgressBar(0);
     private final Label statusLabel = new Label("Ready");
     private final Label detailLabel = new Label();
     private final TextArea logArea = new TextArea();
+    private final TextArea exclusionsArea = new TextArea();
+    private final Label exclusionCount = new Label();
+    private final PauseTransition saveDebounce = new PauseTransition(Duration.millis(600));
 
     private final AtomicLong transferredBytes = new AtomicLong();
     private final AtomicInteger filesDone = new AtomicInteger();
     private volatile long totalBytes;
     private volatile int totalFiles;
     private volatile boolean running;
+    private volatile boolean scanning;
 
     private Thread jobThread;
     private CancellationToken token;
@@ -131,6 +140,7 @@ public final class MainView extends BorderPane {
         wireEvents();
         startTicker();
         updateSourceCount();
+        loadExclusions();
     }
 
     // ------------------------------------------------------------------ layout
@@ -146,9 +156,12 @@ public final class MainView extends BorderPane {
     }
 
     private Node buildBody() {
-        VBox body = new VBox(14);
-        body.getChildren().addAll(buildSourcesCard(), buildDestinationCard(), buildOptionsCard());
-        return body;
+        Node optionsCard = buildOptionsCard();
+        Node exclusionsCard = buildExclusionsCard();
+        HBox.setHgrow(optionsCard, Priority.ALWAYS);
+        HBox.setHgrow(exclusionsCard, Priority.ALWAYS);
+        HBox optionsRow = new HBox(14, optionsCard, exclusionsCard);
+        return new VBox(14, buildSourcesCard(), buildDestinationCard(), optionsRow);
     }
 
     private Node buildSourcesCard() {
@@ -243,6 +256,30 @@ public final class MainView extends BorderPane {
 
         VBox card = new VBox(10, title, grid);
         card.getStyleClass().add("card");
+        card.setMaxWidth(Double.MAX_VALUE);
+        return card;
+    }
+
+    /** Patterns that are silently skipped by every copy and move. */
+    private Node buildExclusionsCard() {
+        Label title = new Label("Always exclude");
+        title.getStyleClass().add("card-title");
+        exclusionCount.getStyleClass().add("hint");
+        HBox titleRow = new HBox(10, title, exclusionCount);
+        titleRow.setAlignment(Pos.CENTER_LEFT);
+
+        exclusionsArea.setPrefRowCount(4);
+        exclusionsArea.setPromptText("*.tmp\nThumbs.db\nnode_modules\n**/build/**");
+        exclusionsArea.getStyleClass().add("log");
+        VBox.setVgrow(exclusionsArea, Priority.ALWAYS);
+
+        Label hint = new Label("One pattern per line. Saved automatically and applied to every job.");
+        hint.getStyleClass().add("hint");
+        hint.setWrapText(true);
+
+        VBox card = new VBox(8, titleRow, exclusionsArea, hint);
+        card.getStyleClass().add("card");
+        card.setMaxWidth(Double.MAX_VALUE);
         return card;
     }
 
@@ -268,7 +305,7 @@ public final class MainView extends BorderPane {
         startButton.getStyleClass().add("primary");
         cancelButton.getStyleClass().add("danger");
         cancelButton.setDisable(true);
-        HBox actions = new HBox(8, detailLabel, spacer, openButton, cancelButton, startButton);
+        HBox actions = new HBox(8, detailLabel, spacer, openButton, previewButton, cancelButton, startButton);
         actions.setAlignment(Pos.CENTER_LEFT);
 
         logArea.setEditable(false);
@@ -291,10 +328,17 @@ public final class MainView extends BorderPane {
         clearButton.setOnAction(event -> sources.clear());
         browseButton.setOnAction(event -> chooseDestination());
         startButton.setOnAction(event -> startJob());
+        previewButton.setOnAction(event -> previewJob());
         cancelButton.setOnAction(event -> cancelJob());
         openButton.setOnAction(event -> openDestination());
 
         sources.addListener((ListChangeListener<SourceEntry>) change -> updateSourceCount());
+
+        exclusionsArea.textProperty().addListener((observable, oldText, newText) -> {
+            updateExclusionCount();
+            saveDebounce.playFromStart();
+        });
+        saveDebounce.setOnFinished(event -> UserSettings.saveExclusionText(exclusionsArea.getText()));
 
         setOnDragOver(event -> {
             if (event.getDragboard().hasFiles()) {
@@ -450,27 +494,8 @@ public final class MainView extends BorderPane {
                 });
                 return;
             }
-
-            totalBytes = plan.getTotalBytes();
-            totalFiles = plan.getFilesToTransfer();
-            transferredBytes.set(0);
-            filesDone.set(0);
-            lastSampleNanos = 0;
-            lastSampleBytes = 0;
-            speed = 0;
-
-            Platform.runLater(() -> {
-                appendLog("Planned " + plan.describe()
-                        + (plan.getSkippedCount() > 0 ? " (" + plan.getSkippedCount() + " skipped)" : ""));
-                for (String warning : plan.getWarnings()) {
-                    appendLog("note: " + warning);
-                }
-                statusLabel.setText(options.getMode() == CopyMode.MOVE ? "Moving..." : "Copying...");
-            });
-
-            CopyEngine engine = new NioCopyEngine();
-            CopyResult result = engine.execute(plan, options, new UiProgressListener(), jobToken);
-            Platform.runLater(() -> finishJob(result));
+            final CopyPlan planned = plan;
+            Platform.runLater(() -> startTransfer(planned, options, jobToken));
         } catch (Throwable failure) {
             Platform.runLater(() -> {
                 appendLog("Unexpected error: " + failure);
@@ -479,6 +504,121 @@ public final class MainView extends BorderPane {
                 statusLabel.setText("Failed");
             });
         }
+    }
+
+    /**
+     * Shows the plan - what would be copied, skipped or excluded - before a
+     * single byte moves. The dialog can start the very plan it displays, so the
+     * preview and the job cannot disagree and the tree is scanned only once.
+     */
+    private void previewJob() {
+        if (running || scanning) {
+            return;
+        }
+        if (sources.isEmpty()) {
+            warn("Nothing to preview", "Add at least one file or folder.");
+            return;
+        }
+        Path destination = destination();
+        if (destination == null) {
+            warn("No destination", "Choose the folder that should receive the copies.");
+            return;
+        }
+
+        final List<Path> paths = new ArrayList<>();
+        for (SourceEntry entry : sources) {
+            paths.add(entry.getPath());
+        }
+        final Path target = destination;
+        final CopyOptions options = buildOptions();
+
+        setScanning(true);
+        statusLabel.setText("Scanning for preview...");
+
+        Thread previewer = new Thread(() -> {
+            try {
+                final CopyPlan plan = new Planner().plan(paths, target, options);
+                Platform.runLater(() -> {
+                    setScanning(false);
+                    statusLabel.setText("Preview");
+                    PreviewDialog dialog = new PreviewDialog(stage, plan, options,
+                            () -> startWithPlan(plan, options));
+                    dialog.show();
+                    if (!running) {
+                        statusLabel.setText("Ready");
+                    }
+                });
+            } catch (PlanException e) {
+                Platform.runLater(() -> {
+                    setScanning(false);
+                    statusLabel.setText("Ready");
+                    warn("Cannot preview", e.getMessage());
+                });
+            } catch (Throwable failure) {
+                Platform.runLater(() -> {
+                    setScanning(false);
+                    statusLabel.setText("Ready");
+                    warn("Cannot preview", String.valueOf(failure));
+                });
+            }
+        }, "dextercopy-preview");
+        previewer.setDaemon(true);
+        previewer.start();
+    }
+
+    /** Starts a job from an already built plan - the one the preview displayed. */
+    private void startWithPlan(CopyPlan plan, CopyOptions options) {
+        if (running) {
+            return;
+        }
+        final CancellationToken jobToken = new CancellationToken();
+        this.token = jobToken;
+        resetProgress();
+        setRunning(true);
+        appendLog("");
+        appendLog("== " + options.getMode().getLabel() + " " + sources.size()
+                + " source(s) -> " + plan.getDestination() + " [engine: " + engineName() + "]");
+        startTransfer(plan, options, jobToken);
+    }
+
+    /**
+     * Executes a plan on a background thread. Must be called on the JavaFX
+     * thread: it publishes the plan totals for the progress ticker first.
+     */
+    private void startTransfer(final CopyPlan plan, final CopyOptions options, final CancellationToken jobToken) {
+        totalBytes = plan.getTotalBytes();
+        totalFiles = plan.getFilesToTransfer();
+        transferredBytes.set(0);
+        filesDone.set(0);
+        lastSampleNanos = 0;
+        lastSampleBytes = 0;
+        speed = 0;
+
+        appendLog("Planned " + plan.describe()
+                + (plan.getExcludedCount() > 0 ? ", " + plan.getExcludedCount() + " excluded" : "")
+                + (plan.getSkippedCount() > 0 ? ", " + plan.getSkippedCount() + " skipped" : ""));
+        for (String warning : plan.getWarnings()) {
+            appendLog("note: " + warning);
+        }
+        statusLabel.setText(options.getMode() == CopyMode.MOVE ? "Moving..." : "Copying...");
+
+        Thread worker = new Thread(() -> {
+            try {
+                CopyEngine engine = new NioCopyEngine();
+                CopyResult result = engine.execute(plan, options, new UiProgressListener(), jobToken);
+                Platform.runLater(() -> finishJob(result));
+            } catch (Throwable failure) {
+                Platform.runLater(() -> {
+                    appendLog("Unexpected error: " + failure);
+                    warn("Unexpected error", String.valueOf(failure.getMessage()));
+                    setRunning(false);
+                    statusLabel.setText("Failed");
+                });
+            }
+        }, "dextercopy-job");
+        worker.setDaemon(true);
+        jobThread = worker;
+        worker.start();
     }
 
     private void cancelJob() {
@@ -531,7 +671,8 @@ public final class MainView extends BorderPane {
                 .setThreads(threads == null ? CopyOptions.defaultThreads() : threads)
                 .setBufferSize((buffer == null ? 8 : buffer) * 1024 * 1024)
                 .setVerify(verifyBox.isSelected())
-                .setPreserveTimestamps(timestampBox.isSelected());
+                .setPreserveTimestamps(timestampBox.isSelected())
+                .setExclusions(ExclusionRules.fromText(exclusionsArea.getText()));
     }
 
     private String engineName() {
@@ -552,22 +693,35 @@ public final class MainView extends BorderPane {
 
     private void setRunning(boolean value) {
         this.running = value;
-        addFilesButton.setDisable(value);
+        updateControls();
+    }
+
+    private void setScanning(boolean value) {
+        this.scanning = value;
+        updateControls();
+    }
+
+    /** Single place deciding what is clickable: editing is blocked while scanning or transferring. */
+    private void updateControls() {
+        boolean locked = running || scanning;
+        addFilesButton.setDisable(locked);
         addFolderButton.setDisable(value);
-        removeButton.setDisable(value);
-        clearButton.setDisable(value);
-        browseButton.setDisable(value);
-        destinationField.setDisable(value);
-        sourceTable.setDisable(value);
-        conflictBox.setDisable(value);
-        threadsSpinner.setDisable(value);
-        bufferSpinner.setDisable(value);
-        verifyBox.setDisable(value);
-        timestampBox.setDisable(value);
-        copyModeButton.setDisable(value);
-        moveModeButton.setDisable(value);
-        startButton.setDisable(value);
-        cancelButton.setDisable(!value);
+        removeButton.setDisable(locked);
+        clearButton.setDisable(locked);
+        browseButton.setDisable(locked);
+        destinationField.setDisable(locked);
+        sourceTable.setDisable(locked);
+        conflictBox.setDisable(locked);
+        threadsSpinner.setDisable(locked);
+        bufferSpinner.setDisable(locked);
+        verifyBox.setDisable(locked);
+        timestampBox.setDisable(locked);
+        copyModeButton.setDisable(locked);
+        moveModeButton.setDisable(locked);
+        exclusionsArea.setDisable(locked);
+        startButton.setDisable(locked);
+        previewButton.setDisable(locked);
+        cancelButton.setDisable(!running);
     }
 
     // ----------------------------------------------------------------- ticks
@@ -630,6 +784,16 @@ public final class MainView extends BorderPane {
     }
 
     // ------------------------------------------------------------------ misc
+
+    private void loadExclusions() {
+        exclusionsArea.setText(UserSettings.loadExclusionText());
+        updateExclusionCount();
+    }
+
+    private void updateExclusionCount() {
+        ExclusionRules rules = ExclusionRules.fromText(exclusionsArea.getText());
+        exclusionCount.setText(rules.isEmpty() ? "no patterns" : rules.size() + " pattern(s)");
+    }
 
     private void openDestination() {
         Path destination = destination();

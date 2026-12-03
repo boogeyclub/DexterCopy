@@ -7,6 +7,15 @@ All notable changes to this project. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Exclusion rules**: user-defined glob patterns (`*.tmp`, `Thumbs.db`,
+  `node_modules`, `**/build/**`, `src/generated/**`) for files and folders that
+  are never copied or moved. Matching folders are skipped entirely; excluded
+  files survive a MOVE. Patterns persist in
+  `%APPDATA%\DexterCopy\exclusions.txt` (`~/.dextercopy/exclusions.txt`).
+- **Preview**: scans the selection and shows every entry with its action
+  (Copy / Move / Skip with reason / Excluded), the byte total, folder count and
+  planning notes. "Start" runs the displayed plan, so preview and job cannot
+  disagree and the tree is scanned once.
 - Application logo: `assets/logo.png` master artwork, rounded transparent
   `logo-512/256/128.png`, a multi-resolution `assets/logo.ico` and a window /
   taskbar icon bundled as `cm/odigital/dextercopy/icon.png`.
