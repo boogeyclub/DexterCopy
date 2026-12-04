@@ -51,7 +51,7 @@ class RobocopyCommandTest {
         List<String> folder = RobocopyCommand.forDirectory("robocopy.exe",
                 Paths.get("C:\\src"), Paths.get("D:\\dst"), true, options, null);
         assertTrue(folder.contains("/MOVE"));
-        assertFalse(folder.contains("/COPY:DAT"));
+        assertFalse(folder.contains("/MOV"));
 
         List<String> files = RobocopyCommand.forFiles("robocopy.exe",
                 Paths.get("C:\\src"), Paths.get("D:\\dst"), Arrays.asList("a.txt"), true, options, null);
@@ -60,11 +60,14 @@ class RobocopyCommandTest {
 
     @Test
     void threadCountIsClampedToRobocopyLimits() {
+        // CopyOptions clamps the worker count itself, so the command must carry
+        // the clamped value rather than the 500 that was asked for.
         List<String> command = RobocopyCommand.forDirectory("robocopy.exe",
                 Paths.get("C:\\a"), Paths.get("C:\\b"), false,
                 new CopyOptions().setThreads(500), null);
 
-        assertTrue(command.contains("/MT:128"));
+        assertTrue(command.contains("/MT:" + CopyOptions.MAX_THREADS));
+        assertFalse(command.contains("/MT:500"));
     }
 
     @Test

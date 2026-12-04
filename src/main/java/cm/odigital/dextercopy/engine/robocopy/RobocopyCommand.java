@@ -46,7 +46,9 @@ public final class RobocopyCommand {
         command.add(destination.toString());
         command.add("/E");
         command.addAll(common(options, exclusions));
-        command.add(move ? "/MOVE" : "/COPY:DAT");
+        if (move) {
+            command.add("/MOVE");
+        }
         return Collections.unmodifiableList(command);
     }
 
@@ -66,7 +68,9 @@ public final class RobocopyCommand {
         command.add(sourceFolder.toString());
         command.add(destination.toString());
         command.addAll(common(options, exclusions));
-        command.add(move ? "/MOV" : "/COPY:DAT");
+        if (move) {
+            command.add("/MOV");
+        }
         command.addAll(fileNames);
         return Collections.unmodifiableList(command);
     }
@@ -81,9 +85,8 @@ public final class RobocopyCommand {
         switches.add("/NDL");
         switches.add("/BYTES");
         switches.add("/NP");
-        if (!options.isPreserveTimestamps()) {
-            switches.add("/COPY:DA");
-        }
+        // What to copy: data + attributes + timestamps, or data + attributes only.
+        switches.add(options.isPreserveTimestamps() ? "/COPY:DAT" : "/COPY:DA");
         if (exclusions != null) {
             if (!exclusions.getDirectoryPatterns().isEmpty()) {
                 switches.add("/XD");
