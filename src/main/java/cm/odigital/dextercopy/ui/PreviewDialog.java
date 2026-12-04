@@ -66,7 +66,7 @@ public final class PreviewDialog {
         root.setBottom(footer());
 
         Scene scene = new Scene(root, 920, 660);
-        URL stylesheet = PreviewDialog.class.getResource("/cm/odigital/dextercopy/app.css");
+        URL stylesheet = PreviewDialog.class.getResource("/cm/odigital/dextercopy/css/app.css");
         if (stylesheet != null) {
             scene.getStylesheets().add(stylesheet.toExternalForm());
         }

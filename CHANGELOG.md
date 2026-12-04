@@ -4,6 +4,33 @@ All notable changes to this project. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions use
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-03
+
+### Added
+- **Robocopy backend** (`engine/RobocopyEngine`, `engine/robocopy/*`): native
+  `robocopy /MT` for Windows, with a unit-tested command builder, `/XF` / `/XD`
+  translation of the exclusion patterns, per-file output parsing and a
+  cancellation watcher. Selected automatically when available.
+- **`EngineSelector`**: Automatic / Java NIO / Robocopy, with an explicit
+  fallback reason logged when Robocopy cannot be used.
+- **Settings** (`settings/Settings`): engine, workers, buffer, verification,
+  timestamps, default conflict policy, open-on-finish, exclusions and their lock,
+  persisted as a properties file, with migration from the old `exclusions.txt`.
+- **Settings menu and dialog** (`ui/SettingsDialog`): menu bar, tabs
+  (Performance / Behaviour / Exclusions / About), Save and Cancel.
+- **Exclusion editor** (`ui/ExclusionEditor`): list-based editing, quick-add
+  presets, live pattern tester using `ExclusionRules.matchedPattern`, a global
+  lock, and an in-app guide (`ui/ExclusionGuideDialog`).
+- Engine, logging and status improvements in the main window; the window now
+  shows which engine and settings a job will use.
+
+### Changed
+- **Java engine tuning**: worker pool capped at 4 when the average file exceeds
+  64 MB, no per-file `createDirectories` (the planner pre-creates the tree, with
+  a retry on `NoSuchFileException`).
+- Resources moved to a conventional layout: `resources/cm/odigital/dextercopy/css/app.css`.
+- Version bumped to 1.1.0; `javafx:jlink` image configuration added to the POM.
+
 ## [Unreleased]
 
 ### Added

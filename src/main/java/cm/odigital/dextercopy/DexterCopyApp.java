@@ -21,7 +21,7 @@ public final class DexterCopyApp extends Application {
         MainView view = new MainView(stage);
         Scene scene = new Scene(view, 1060, 780);
 
-        URL stylesheet = DexterCopyApp.class.getResource("app.css");
+        URL stylesheet = DexterCopyApp.class.getResource("css/app.css");
         if (stylesheet != null) {
             scene.getStylesheets().add(stylesheet.toExternalForm());
         }

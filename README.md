@@ -25,6 +25,10 @@ control over how hard it works the disk. DexterCopy is built around four ideas:
 
 ## Features
 
+- **Two engines**: native **Robocopy /MT** on Windows (fastest for many small files) and a portable **Java NIO** engine, chosen automatically
+- **Preview** the exact plan - every copy, skip and exclusion - before a byte moves, and start from it
+- **Settings** in a real menu (engine, workers, buffer, verification, timestamps, finish behaviour)
+- **Exclusion rules** with presets, a live pattern tester, an in-app guide and a global lock
 - Multiple sources: files, folders, or any mix, added with dialogs or drag & drop
 - One destination folder; structure and empty sub-folders preserved
 - **Copy** or **Move** (same volume = instant rename, otherwise copy + delete)
@@ -91,19 +95,31 @@ Full instructions, options and troubleshooting: **[docs/USER_GUIDE.md](docs/USER
 ## Project layout
 
 ```
-src/main/java/cm/odigital/dextercopy/
-├── Launcher.java              main() -> Application.launch
-├── DexterCopyApp.java         JavaFX Application, window + stylesheet
-├── ui/                        MainView (window), SourceEntry (table row)
-└── engine/                    no JavaFX at all
-    ├── Planner.java           selection -> CopyPlan (items, dirs, totals, warnings)
-    ├── CopyEngine.java        interface (pluggable backend)
-    ├── NioCopyEngine.java     transferTo + worker pool + cancellation
-    ├── CopyOptions.java       mode, conflict policy, workers, buffer, verify
-    ├── ExclusionRules.java    glob patterns for files/folders to never transfer
-    ├── PathUtils.java         \\?\ long paths, case-insensitive keys
-    ├── Checksums.java         streaming SHA-256
-    └── Formats.java           bytes / speed / duration formatting
+DexterCopy/
+├── pom.xml                      Maven build, Java 21, JavaFX 21
+├── mvnw, mvnw.cmd               wrapper - no local Maven needed
+├── assets/                      logo, icon, multi-resolution .ico
+├── docs/                        architecture, user guide, performance, roadmap
+└── src/
+    ├── main/java/cm/odigital/dextercopy/
+    │   ├── Launcher.java        main() -> Application.launch
+    │   ├── DexterCopyApp.java   Application: window, stylesheet, icon
+    │   ├── ui/                  MainView, PreviewDialog, SettingsDialog,
+    │   │                        ExclusionEditor, ExclusionGuideDialog
+    │   ├── settings/            Settings (properties file, defaults, migration)
+    │   └── engine/              no JavaFX at all
+    │       ├── Planner.java     selection -> CopyPlan (items, dirs, totals)
+    │       ├── CopyEngine.java  pluggable backend interface
+    │       ├── EngineSelector.java      automatic backend choice
+    │       ├── NioCopyEngine.java       transferTo + worker pool
+    │       ├── RobocopyEngine.java      native robocopy /MT
+    │       ├── robocopy/                command builder, exclusions, output parser
+    │       ├── ExclusionRules.java      glob patterns
+    │       └── PathUtils.java, Checksums.java, Formats.java
+    ├── main/resources/cm/odigital/dextercopy/
+    │   ├── css/app.css          stylesheet
+    │   └── icon.png             window / taskbar icon
+    └── test/java/...            28 JUnit 5 tests, no display needed
 ```
 
 ## Documentation
@@ -112,7 +128,8 @@ src/main/java/cm/odigital/dextercopy/
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, threading model, transfer strategy, limitations |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | How to use it, every option, troubleshooting |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Robocopy backend, resume, queue, CLI, packaging |
+| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | How speed is achieved, tuning per workload, honest limits |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Resume, queue, CLI, packaging |
 | [CHANGELOG.md](CHANGELOG.md) | What changed and when |
 
 ## Branding

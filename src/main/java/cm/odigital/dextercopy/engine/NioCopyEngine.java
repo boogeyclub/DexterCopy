@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -52,6 +53,10 @@ public final class NioCopyEngine implements CopyEngine {
     /** Cap for the buffered fallback path so a 256 MiB setting cannot exhaust the heap per worker. */
     private static final int MAX_FALLBACK_BUFFER = 16 * 1024 * 1024;
 
+    /** Above this average file size, more workers stop helping and start hurting. */
+    private static final long LARGE_FILE_THRESHOLD = 64L * 1024L * 1024L;
+    private static final int LARGE_FILE_WORKERS = 4;
+
     @Override
     public String getName() {
         return "NIO (FileChannel.transferTo)";
@@ -77,7 +82,7 @@ public final class NioCopyEngine implements CopyEngine {
 
         List<CopyItem> items = plan.getItems();
         if (!items.isEmpty()) {
-            int workers = Math.max(1, Math.min(options.getThreads(), items.size()));
+            int workers = workerCount(options, plan);
             ExecutorService pool = Executors.newFixedThreadPool(workers, new WorkerFactory());
             try {
                 List<Future<?>> futures = new ArrayList<>(items.size());
@@ -114,6 +119,24 @@ public final class NioCopyEngine implements CopyEngine {
         CopyResult result = buildResult(counters, token, startedNanos);
         listener.onFinished(result);
         return result;
+    }
+
+    /**
+     * Worker count for this job.
+     *
+     * <p>Many workers win when files are small, because the time is spent waiting
+     * on per-file latency. When the average file is large, extra workers only make
+     * the head and the cache thrash, so the pool is capped. Both numbers stay
+     * inside the user's setting.</p>
+     */
+    private int workerCount(CopyOptions options, CopyPlan plan) {
+        int configured = Math.max(1, Math.min(options.getThreads(), plan.getFilesToTransfer()));
+        long files = Math.max(1, plan.getFilesToTransfer());
+        long averageBytes = plan.getTotalBytes() / files;
+        if (averageBytes >= LARGE_FILE_THRESHOLD) {
+            return Math.max(1, Math.min(configured, LARGE_FILE_WORKERS));
+        }
+        return configured;
     }
 
     // --------------------------------------------------------------- one file
@@ -173,11 +196,6 @@ public final class NioCopyEngine implements CopyEngine {
         Path source = PathUtils.io(item.getSource());
         Path target = PathUtils.io(item.getTarget());
 
-        Path parent = target.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-
         // A move inside a single volume is a rename: instant, no data copied.
         if (options.getMode() == CopyMode.MOVE && sameRoot(item.getSource(), item.getTarget())) {
             try {
@@ -213,6 +231,28 @@ public final class NioCopyEngine implements CopyEngine {
                            Counters counters,
                            ProgressListener listener) throws IOException {
         long size = item.getSize();
+        try {
+            copyChannels(item, source, target, size, options, token, counters, listener);
+        } catch (NoSuchFileException missingFolder) {
+            // The planner pre-creates every directory, so this only happens when a
+            // folder appeared between planning and transfer (or was created late).
+            Path parent = target.getParent();
+            if (parent == null) {
+                throw missingFolder;
+            }
+            Files.createDirectories(parent);
+            copyChannels(item, source, target, size, options, token, counters, listener);
+        }
+    }
+
+    private void copyChannels(CopyItem item,
+                              Path source,
+                              Path target,
+                              long size,
+                              CopyOptions options,
+                              CancellationToken token,
+                              Counters counters,
+                              ProgressListener listener) throws IOException {
         try (FileChannel in = FileChannel.open(source, StandardOpenOption.READ);
              FileChannel out = FileChannel.open(target,
                      StandardOpenOption.CREATE,

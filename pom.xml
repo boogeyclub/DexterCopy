@@ -6,7 +6,7 @@
 
     <groupId>cm.odigital</groupId>
     <artifactId>DexterCopy</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <version>1.1.0</version>
     <name>DexterCopy</name>
     <description>High-throughput file and folder copy / move utility for Windows.</description>
 
@@ -60,6 +60,13 @@
                 <version>0.0.8</version>
                 <configuration>
                     <mainClass>${dextercopy.main.module}/${dextercopy.main.class}</mainClass>
+                    <!-- Used by mvn javafx:jlink to build a self-contained runtime image. -->
+                    <launcher>dextercopy</launcher>
+                    <jlinkImageName>dextercopy</jlinkImageName>
+                    <jlinkZipName>dextercopy</jlinkZipName>
+                    <noManPages>true</noManPages>
+                    <noHeaderFiles>true</noHeaderFiles>
+                    <stripDebug>true</stripDebug>
                 </configuration>
             </plugin>
             <plugin>

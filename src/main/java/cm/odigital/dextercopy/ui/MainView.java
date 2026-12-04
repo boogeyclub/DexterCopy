@@ -8,15 +8,16 @@ import cm.odigital.dextercopy.engine.CopyMode;
 import cm.odigital.dextercopy.engine.CopyOptions;
 import cm.odigital.dextercopy.engine.CopyPlan;
 import cm.odigital.dextercopy.engine.CopyResult;
+import cm.odigital.dextercopy.engine.EnginePreference;
+import cm.odigital.dextercopy.engine.EngineSelector;
 import cm.odigital.dextercopy.engine.ExclusionRules;
 import cm.odigital.dextercopy.engine.FileFailure;
 import cm.odigital.dextercopy.engine.Formats;
-import cm.odigital.dextercopy.engine.NioCopyEngine;
 import cm.odigital.dextercopy.engine.PathUtils;
 import cm.odigital.dextercopy.engine.PlanException;
 import cm.odigital.dextercopy.engine.Planner;
 import cm.odigital.dextercopy.engine.ProgressListener;
-import cm.odigital.dextercopy.settings.UserSettings;
+import cm.odigital.dextercopy.settings.Settings;
 
 import java.awt.Desktop;
 import java.io.File;
@@ -30,7 +31,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javafx.animation.AnimationTimer;
-import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
@@ -40,22 +40,25 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.RadioButton;
-import javafx.scene.control.Spinner;
-import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
 import javafx.scene.input.Dragboard;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -63,15 +66,14 @@ import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
-import javafx.util.Duration;
 
 /**
- * The whole window: sources, destination, options, progress and log.
+ * The main window: menu bar, sources, destination, job options, progress and log.
  *
- * <p>Everything here runs on the JavaFX application thread. The copy job runs on
- * its own thread and is reported back through {@link ProgressListener}; the
- * progress display is driven by an {@link AnimationTimer} that samples atomic
- * counters, so a fast copy cannot flood the UI event queue.</p>
+ * <p>All configuration that is not per-job lives in {@link Settings} and is
+ * edited in {@link SettingsDialog}. The window keeps only what changes from run
+ * to run: the source list, the destination, copy or move, and the conflict
+ * policy.</p>
  */
 public final class MainView extends BorderPane {
 
@@ -79,6 +81,7 @@ public final class MainView extends BorderPane {
     private static final long SAMPLE_NANOS = 200_000_000L;
 
     private final Stage stage;
+    private Settings settings;
 
     private final ObservableList<SourceEntry> sources = FXCollections.observableArrayList();
     private final TableView<SourceEntry> sourceTable = new TableView<>();
@@ -88,28 +91,23 @@ public final class MainView extends BorderPane {
     private final RadioButton moveModeButton = new RadioButton(CopyMode.MOVE.getLabel());
     private final ComboBox<ConflictPolicy> conflictBox =
             new ComboBox<>(FXCollections.observableArrayList(ConflictPolicy.values()));
-    private final Spinner<Integer> threadsSpinner;
-    private final Spinner<Integer> bufferSpinner;
-    private final CheckBox verifyBox = new CheckBox("Verify with SHA-256 (slower)");
-    private final CheckBox timestampBox = new CheckBox("Keep modification time");
+    private final Label settingsSummary = new Label();
+    private final Label exclusionsSummary = new Label();
 
     private final Button addFilesButton = new Button("Add files...");
     private final Button addFolderButton = new Button("Add folder...");
     private final Button removeButton = new Button("Remove");
     private final Button clearButton = new Button("Clear");
     private final Button browseButton = new Button("Browse...");
+    private final Button previewButton = new Button("Preview");
     private final Button startButton = new Button("Start");
     private final Button cancelButton = new Button("Cancel");
     private final Button openButton = new Button("Open destination");
-    private final Button previewButton = new Button("Preview");
 
     private final ProgressBar progressBar = new ProgressBar(0);
     private final Label statusLabel = new Label("Ready");
     private final Label detailLabel = new Label();
     private final TextArea logArea = new TextArea();
-    private final TextArea exclusionsArea = new TextArea();
-    private final Label exclusionCount = new Label();
-    private final PauseTransition saveDebounce = new PauseTransition(Duration.millis(600));
 
     private final AtomicLong transferredBytes = new AtomicLong();
     private final AtomicInteger filesDone = new AtomicInteger();
@@ -127,48 +125,111 @@ public final class MainView extends BorderPane {
 
     public MainView(Stage stage) {
         this.stage = stage;
-        this.threadsSpinner = new Spinner<>(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                1, CopyOptions.MAX_THREADS, CopyOptions.defaultThreads()));
-        this.bufferSpinner = new Spinner<>(new SpinnerValueFactory.IntegerSpinnerValueFactory(
-                1, 64, CopyOptions.DEFAULT_BUFFER_SIZE / (1024 * 1024)));
+        this.settings = Settings.load();
 
-        setPadding(new Insets(18));
-        setTop(buildHeader());
+        setPadding(new Insets(12));
+        setTop(buildTop());
         setCenter(buildBody());
         setBottom(buildFooter());
 
         wireEvents();
         startTicker();
         updateSourceCount();
-        loadExclusions();
+        updateSettingsSummary();
+        conflictBox.setValue(settings.getConflictPolicy());
     }
 
     // ------------------------------------------------------------------ layout
 
-    private Node buildHeader() {
+    private Node buildTop() {
+        ImageView logo = buildLogo();
         Label title = new Label("DexterCopy");
         title.getStyleClass().add("app-title");
-        Label subtitle = new Label("High-speed copy and move for Windows - many sources, one destination.");
+        Label subtitle = new Label("High-speed copy and move - many sources, one destination.");
         subtitle.getStyleClass().add("app-subtitle");
-        VBox header = new VBox(2, title, subtitle);
-        header.setPadding(new Insets(0, 0, 14, 2));
-        return header;
+        VBox titles = new VBox(2, title, subtitle);
+
+        HBox header = new HBox(12);
+        if (logo != null) {
+            header.getChildren().add(logo);
+        }
+        header.getChildren().add(titles);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.setPadding(new Insets(10, 0, 12, 2));
+
+        VBox top = new VBox(buildMenuBar(), header);
+        return top;
+    }
+
+    private ImageView buildLogo() {
+        try {
+            java.net.URL resource = MainView.class.getResource("/cm/odigital/dextercopy/icon.png");
+            if (resource == null) {
+                return null;
+            }
+            ImageView view = new ImageView(new Image(resource.toExternalForm()));
+            view.setFitWidth(42);
+            view.setPreserveRatio(true);
+            return view;
+        } catch (RuntimeException missing) {
+            return null;
+        }
+    }
+
+    private MenuBar buildMenuBar() {
+        MenuItem addFiles = new MenuItem("Add files...");
+        addFiles.setAccelerator(KeyCombination.keyCombination("Shortcut+O"));
+        addFiles.setOnAction(event -> chooseFiles());
+
+        MenuItem addFolder = new MenuItem("Add folder...");
+        addFolder.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+O"));
+        addFolder.setOnAction(event -> chooseFolder());
+
+        MenuItem remove = new MenuItem("Remove selected");
+        remove.setOnAction(event -> removeSelected());
+
+        MenuItem clear = new MenuItem("Clear list");
+        clear.setOnAction(event -> sources.clear());
+
+        MenuItem exit = new MenuItem("Exit");
+        exit.setOnAction(event -> stage.close());
+
+        Menu file = new Menu("File");
+        file.getItems().addAll(addFiles, addFolder, new SeparatorMenuItem(), remove, clear,
+                new SeparatorMenuItem(), exit);
+
+        MenuItem settingsItem = new MenuItem("Settings...");
+        settingsItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Comma"));
+        settingsItem.setOnAction(event -> openSettings());
+
+        MenuItem exclusionsItem = new MenuItem("Exclusions...");
+        exclusionsItem.setOnAction(event -> openExclusions());
+
+        Menu edit = new Menu("Edit");
+        edit.getItems().addAll(settingsItem, exclusionsItem);
+
+        MenuItem guide = new MenuItem("Exclusion patterns guide");
+        guide.setOnAction(event -> ExclusionGuideDialog.show(stage));
+
+        MenuItem about = new MenuItem("About DexterCopy");
+        about.setOnAction(event -> showAbout());
+
+        Menu help = new Menu("Help");
+        help.getItems().addAll(guide, about);
+
+        MenuBar menuBar = new MenuBar(file, edit, help);
+        menuBar.setUseSystemMenuBar(true);
+        return menuBar;
     }
 
     private Node buildBody() {
-        Node optionsCard = buildOptionsCard();
-        Node exclusionsCard = buildExclusionsCard();
-        HBox.setHgrow(optionsCard, Priority.ALWAYS);
-        HBox.setHgrow(exclusionsCard, Priority.ALWAYS);
-        HBox optionsRow = new HBox(14, optionsCard, exclusionsCard);
-        return new VBox(14, buildSourcesCard(), buildDestinationCard(), optionsRow);
+        return new VBox(12, buildSourcesCard(), buildDestinationCard(), buildJobCard());
     }
 
     private Node buildSourcesCard() {
         Label title = new Label("Sources");
         title.getStyleClass().add("card-title");
         sourcesCount.getStyleClass().add("hint");
-
         HBox titleRow = new HBox(10, title, sourcesCount);
         titleRow.setAlignment(Pos.CENTER_LEFT);
 
@@ -187,7 +248,7 @@ public final class MainView extends BorderPane {
     private void buildTable() {
         TableColumn<SourceEntry, String> nameColumn = new TableColumn<>("Name");
         nameColumn.setCellValueFactory(cell -> cell.getValue().nameProperty());
-        nameColumn.setPrefWidth(260);
+        nameColumn.setPrefWidth(250);
 
         TableColumn<SourceEntry, String> typeColumn = new TableColumn<>("Type");
         typeColumn.setCellValueFactory(cell -> cell.getValue().typeProperty());
@@ -199,7 +260,7 @@ public final class MainView extends BorderPane {
 
         TableColumn<SourceEntry, String> locationColumn = new TableColumn<>("Location");
         locationColumn.setCellValueFactory(cell -> cell.getValue().locationProperty());
-        locationColumn.setPrefWidth(420);
+        locationColumn.setPrefWidth(400);
 
         sourceTable.getColumns().add(nameColumn);
         sourceTable.getColumns().add(typeColumn);
@@ -208,27 +269,24 @@ public final class MainView extends BorderPane {
         sourceTable.setItems(sources);
         sourceTable.getSelectionModel().setSelectionMode(javafx.scene.control.SelectionMode.MULTIPLE);
         sourceTable.setPlaceholder(new Label("Drop files or folders here, or use the buttons below."));
-        sourceTable.setPrefHeight(210);
-        sourceTable.setMinHeight(140);
+        sourceTable.setPrefHeight(190);
+        sourceTable.setMinHeight(120);
     }
 
     private Node buildDestinationCard() {
         Label title = new Label("Destination");
         title.getStyleClass().add("card-title");
-
         destinationField.setPromptText("Folder that receives the copies");
         HBox.setHgrow(destinationField, Priority.ALWAYS);
-
         HBox row = new HBox(8, destinationField, browseButton);
         row.setAlignment(Pos.CENTER_LEFT);
-
         VBox card = new VBox(8, title, row);
         card.getStyleClass().add("card");
         return card;
     }
 
-    private Node buildOptionsCard() {
-        Label title = new Label("Options");
+    private Node buildJobCard() {
+        Label title = new Label("This job");
         title.getStyleClass().add("card-title");
 
         ToggleGroup modeGroup = new ToggleGroup();
@@ -238,57 +296,30 @@ public final class MainView extends BorderPane {
         HBox modeRow = new HBox(12, copyModeButton, moveModeButton);
         modeRow.setAlignment(Pos.CENTER_LEFT);
 
-        conflictBox.setPrefWidth(170);
-        conflictBox.setValue(ConflictPolicy.OVERWRITE);
-        threadsSpinner.setPrefWidth(90);
-        bufferSpinner.setPrefWidth(90);
+        conflictBox.setPrefWidth(180);
+        HBox conflictRow = new HBox(8, new Label("On conflict:"), conflictBox);
+        conflictRow.setAlignment(Pos.CENTER_LEFT);
 
-        GridPane grid = new GridPane();
-        grid.setHgap(20);
-        grid.setVgap(10);
-        grid.add(labelled("Mode", modeRow), 0, 0);
-        grid.add(labelled("On conflict", conflictBox), 1, 0);
-        grid.add(labelled("Workers", threadsSpinner), 2, 0);
-        grid.add(labelled("Buffer (MB)", bufferSpinner), 3, 0);
-        grid.add(verifyBox, 0, 1, 2, 1);
-        grid.add(timestampBox, 2, 1, 2, 1);
-        timestampBox.setSelected(true);
+        settingsSummary.getStyleClass().add("hint");
+        exclusionsSummary.getStyleClass().add("hint");
+        Button settingsButton = new Button("Settings...");
+        settingsButton.setOnAction(event -> openSettings());
+        Button exclusionsButton = new Button("Edit...");
+        exclusionsButton.setOnAction(event -> openExclusions());
 
-        VBox card = new VBox(10, title, grid);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox firstRow = new HBox(16, modeRow, conflictRow, spacer, settingsButton);
+        firstRow.setAlignment(Pos.CENTER_LEFT);
+
+        HBox secondRow = new HBox(10, settingsSummary);
+        secondRow.setAlignment(Pos.CENTER_LEFT);
+        HBox thirdRow = new HBox(10, exclusionsSummary, exclusionsButton);
+        thirdRow.setAlignment(Pos.CENTER_LEFT);
+
+        VBox card = new VBox(8, title, firstRow, secondRow, thirdRow);
         card.getStyleClass().add("card");
-        card.setMaxWidth(Double.MAX_VALUE);
         return card;
-    }
-
-    /** Patterns that are silently skipped by every copy and move. */
-    private Node buildExclusionsCard() {
-        Label title = new Label("Always exclude");
-        title.getStyleClass().add("card-title");
-        exclusionCount.getStyleClass().add("hint");
-        HBox titleRow = new HBox(10, title, exclusionCount);
-        titleRow.setAlignment(Pos.CENTER_LEFT);
-
-        exclusionsArea.setPrefRowCount(4);
-        exclusionsArea.setPromptText("*.tmp\nThumbs.db\nnode_modules\n**/build/**");
-        exclusionsArea.getStyleClass().add("log");
-        VBox.setVgrow(exclusionsArea, Priority.ALWAYS);
-
-        Label hint = new Label("One pattern per line. Saved automatically and applied to every job.");
-        hint.getStyleClass().add("hint");
-        hint.setWrapText(true);
-
-        VBox card = new VBox(8, titleRow, exclusionsArea, hint);
-        card.getStyleClass().add("card");
-        card.setMaxWidth(Double.MAX_VALUE);
-        return card;
-    }
-
-    private Node labelled(String text, Node control) {
-        Label label = new Label(text);
-        label.getStyleClass().add("hint");
-        VBox box = new VBox(4, label, control);
-        box.setAlignment(Pos.CENTER_LEFT);
-        return box;
     }
 
     private Node buildFooter() {
@@ -310,12 +341,12 @@ public final class MainView extends BorderPane {
 
         logArea.setEditable(false);
         logArea.setWrapText(false);
-        logArea.setPrefRowCount(6);
+        logArea.setPrefRowCount(5);
         logArea.getStyleClass().add("log");
         logArea.setPromptText("Progress and failures are logged here.");
 
         VBox footer = new VBox(10, statusRow, actions, logArea);
-        footer.setPadding(new Insets(14, 0, 0, 0));
+        footer.setPadding(new Insets(12, 0, 0, 0));
         return footer;
     }
 
@@ -327,18 +358,12 @@ public final class MainView extends BorderPane {
         removeButton.setOnAction(event -> removeSelected());
         clearButton.setOnAction(event -> sources.clear());
         browseButton.setOnAction(event -> chooseDestination());
-        startButton.setOnAction(event -> startJob());
         previewButton.setOnAction(event -> previewJob());
+        startButton.setOnAction(event -> startJob());
         cancelButton.setOnAction(event -> cancelJob());
         openButton.setOnAction(event -> openDestination());
 
         sources.addListener((ListChangeListener<SourceEntry>) change -> updateSourceCount());
-
-        exclusionsArea.textProperty().addListener((observable, oldText, newText) -> {
-            updateExclusionCount();
-            saveDebounce.playFromStart();
-        });
-        saveDebounce.setOnFinished(event -> UserSettings.saveExclusionText(exclusionsArea.getText()));
 
         setOnDragOver(event -> {
             if (event.getDragboard().hasFiles()) {
@@ -388,7 +413,7 @@ public final class MainView extends BorderPane {
             try {
                 chooser.setInitialDirectory(current.toFile());
             } catch (IllegalArgumentException ignored) {
-                // Some locations (for example a disconnected share) cannot be used as a starting point.
+                // Disconnected shares cannot be used as a starting point.
             }
         }
         File folder = chooser.showDialog(stage);
@@ -443,27 +468,63 @@ public final class MainView extends BorderPane {
         }
     }
 
+    // --------------------------------------------------------------- settings
+
+    private void openSettings() {
+        if (running || scanning) {
+            return;
+        }
+        SettingsDialog dialog = new SettingsDialog(stage, settings);
+        if (dialog.showAndWait()) {
+            settings = Settings.load();
+            conflictBox.setValue(settings.getConflictPolicy());
+            updateSettingsSummary();
+            appendLog("Settings saved.");
+        }
+    }
+
+    private void openExclusions() {
+        if (running || scanning) {
+            return;
+        }
+        SettingsDialog dialog = new SettingsDialog(stage, settings, "exclusions");
+        if (dialog.showAndWait()) {
+            settings = Settings.load();
+            updateSettingsSummary();
+            appendLog("Exclusion rules saved.");
+        }
+    }
+
+    private void updateSettingsSummary() {
+        String engine = settings.getEngine() == EnginePreference.AUTO
+                ? "engine automatic"
+                : "engine " + settings.getEngine().getLabel();
+        settingsSummary.setText(engine
+                + "  -  " + settings.getWorkers() + " workers"
+                + ", " + settings.getBufferMegabytes() + " MB buffer"
+                + (settings.isVerify() ? ", SHA-256 verify" : "")
+                + (settings.isPreserveTimestamps() ? ", keep timestamps" : ""));
+
+        ExclusionRules rules = ExclusionRules.fromText(settings.getExclusionText());
+        if (rules.isEmpty()) {
+            exclusionsSummary.setText("Exclusions: none");
+        } else {
+            exclusionsSummary.setText("Exclusions: " + rules.size() + " pattern(s)"
+                    + (settings.isExclusionsLocked() ? " - locked" : ""));
+        }
+    }
+
     // -------------------------------------------------------------------- job
 
     private void startJob() {
-        if (running) {
+        if (running || scanning) {
             return;
         }
-        if (sources.isEmpty()) {
-            warn("Nothing to do", "Add at least one file or folder.");
+        if (!validateSelection()) {
             return;
         }
-        Path destination = destination();
-        if (destination == null) {
-            warn("No destination", "Choose the folder that should receive the copies.");
-            return;
-        }
-
-        final List<Path> paths = new ArrayList<>();
-        for (SourceEntry entry : sources) {
-            paths.add(entry.getPath());
-        }
-        final Path target = destination;
+        final List<Path> paths = sourcePaths();
+        final Path target = destination();
         final CopyOptions options = buildOptions();
         final CancellationToken jobToken = new CancellationToken();
         this.token = jobToken;
@@ -472,7 +533,7 @@ public final class MainView extends BorderPane {
         setRunning(true);
         appendLog("");
         appendLog("== " + options.getMode().getLabel() + " " + paths.size()
-                + " source(s) -> " + target + " [engine: " + engineName() + "]");
+                + " source(s) -> " + target);
         statusLabel.setText("Scanning sources...");
 
         jobThread = new Thread(() -> runJob(paths, target, options, jobToken), "dextercopy-job");
@@ -480,9 +541,29 @@ public final class MainView extends BorderPane {
         jobThread.start();
     }
 
+    private boolean validateSelection() {
+        if (sources.isEmpty()) {
+            warn("Nothing to do", "Add at least one file or folder.");
+            return false;
+        }
+        if (destination() == null) {
+            warn("No destination", "Choose the folder that should receive the copies.");
+            return false;
+        }
+        return true;
+    }
+
+    private List<Path> sourcePaths() {
+        List<Path> paths = new ArrayList<>();
+        for (SourceEntry entry : sources) {
+            paths.add(entry.getPath());
+        }
+        return paths;
+    }
+
     private void runJob(List<Path> paths, Path destination, CopyOptions options, CancellationToken jobToken) {
         try {
-            CopyPlan plan;
+            final CopyPlan plan;
             try {
                 plan = new Planner().plan(paths, destination, options);
             } catch (PlanException e) {
@@ -494,8 +575,7 @@ public final class MainView extends BorderPane {
                 });
                 return;
             }
-            final CopyPlan planned = plan;
-            Platform.runLater(() -> startTransfer(planned, options, jobToken));
+            Platform.runLater(() -> startTransfer(plan, options, jobToken));
         } catch (Throwable failure) {
             Platform.runLater(() -> {
                 appendLog("Unexpected error: " + failure);
@@ -506,30 +586,16 @@ public final class MainView extends BorderPane {
         }
     }
 
-    /**
-     * Shows the plan - what would be copied, skipped or excluded - before a
-     * single byte moves. The dialog can start the very plan it displays, so the
-     * preview and the job cannot disagree and the tree is scanned only once.
-     */
+    /** Pre-flight: renders the plan without touching the disk. */
     private void previewJob() {
         if (running || scanning) {
             return;
         }
-        if (sources.isEmpty()) {
-            warn("Nothing to preview", "Add at least one file or folder.");
+        if (!validateSelection()) {
             return;
         }
-        Path destination = destination();
-        if (destination == null) {
-            warn("No destination", "Choose the folder that should receive the copies.");
-            return;
-        }
-
-        final List<Path> paths = new ArrayList<>();
-        for (SourceEntry entry : sources) {
-            paths.add(entry.getPath());
-        }
-        final Path target = destination;
+        final List<Path> paths = sourcePaths();
+        final Path target = destination();
         final CopyOptions options = buildOptions();
 
         setScanning(true);
@@ -540,7 +606,6 @@ public final class MainView extends BorderPane {
                 final CopyPlan plan = new Planner().plan(paths, target, options);
                 Platform.runLater(() -> {
                     setScanning(false);
-                    statusLabel.setText("Preview");
                     PreviewDialog dialog = new PreviewDialog(stage, plan, options,
                             () -> startWithPlan(plan, options));
                     dialog.show();
@@ -566,7 +631,6 @@ public final class MainView extends BorderPane {
         previewer.start();
     }
 
-    /** Starts a job from an already built plan - the one the preview displayed. */
     private void startWithPlan(CopyPlan plan, CopyOptions options) {
         if (running) {
             return;
@@ -577,14 +641,11 @@ public final class MainView extends BorderPane {
         setRunning(true);
         appendLog("");
         appendLog("== " + options.getMode().getLabel() + " " + sources.size()
-                + " source(s) -> " + plan.getDestination() + " [engine: " + engineName() + "]");
+                + " source(s) -> " + plan.getDestination());
         startTransfer(plan, options, jobToken);
     }
 
-    /**
-     * Executes a plan on a background thread. Must be called on the JavaFX
-     * thread: it publishes the plan totals for the progress ticker first.
-     */
+    /** Executes a plan on a background thread. Must be called on the JavaFX thread. */
     private void startTransfer(final CopyPlan plan, final CopyOptions options, final CancellationToken jobToken) {
         totalBytes = plan.getTotalBytes();
         totalFiles = plan.getFilesToTransfer();
@@ -594,6 +655,12 @@ public final class MainView extends BorderPane {
         lastSampleBytes = 0;
         speed = 0;
 
+        CopyEngine engine = EngineSelector.select(settings.getEngine(), options.getExclusions());
+        String fallback = EngineSelector.fallbackReason(settings.getEngine(), options.getExclusions());
+        if (!fallback.isEmpty()) {
+            appendLog("note: " + fallback);
+        }
+        appendLog("Engine: " + engine.getName());
         appendLog("Planned " + plan.describe()
                 + (plan.getExcludedCount() > 0 ? ", " + plan.getExcludedCount() + " excluded" : "")
                 + (plan.getSkippedCount() > 0 ? ", " + plan.getSkippedCount() + " skipped" : ""));
@@ -604,7 +671,6 @@ public final class MainView extends BorderPane {
 
         Thread worker = new Thread(() -> {
             try {
-                CopyEngine engine = new NioCopyEngine();
                 CopyResult result = engine.execute(plan, options, new UiProgressListener(), jobToken);
                 Platform.runLater(() -> finishJob(result));
             } catch (Throwable failure) {
@@ -658,25 +724,21 @@ public final class MainView extends BorderPane {
             }
             warn("Finished with errors", result.getFilesFailed()
                     + " file(s) could not be transferred. The log lists them.");
+        } else if (!result.isCancelled() && settings.isOpenDestinationWhenDone()) {
+            openDestination();
         }
     }
 
     private CopyOptions buildOptions() {
-        Integer threads = threadsSpinner.getValue();
-        Integer buffer = bufferSpinner.getValue();
         ConflictPolicy policy = conflictBox.getValue();
         return new CopyOptions()
                 .setMode(moveModeButton.isSelected() ? CopyMode.MOVE : CopyMode.COPY)
-                .setConflictPolicy(policy == null ? ConflictPolicy.OVERWRITE : policy)
-                .setThreads(threads == null ? CopyOptions.defaultThreads() : threads)
-                .setBufferSize((buffer == null ? 8 : buffer) * 1024 * 1024)
-                .setVerify(verifyBox.isSelected())
-                .setPreserveTimestamps(timestampBox.isSelected())
-                .setExclusions(ExclusionRules.fromText(exclusionsArea.getText()));
-    }
-
-    private String engineName() {
-        return new NioCopyEngine().getName();
+                .setConflictPolicy(policy == null ? settings.getConflictPolicy() : policy)
+                .setThreads(settings.getWorkers())
+                .setBufferSize(settings.getBufferSize())
+                .setVerify(settings.isVerify())
+                .setPreserveTimestamps(settings.isPreserveTimestamps())
+                .setExclusions(ExclusionRules.fromText(settings.getExclusionText()));
     }
 
     private void resetProgress() {
@@ -701,7 +763,6 @@ public final class MainView extends BorderPane {
         updateControls();
     }
 
-    /** Single place deciding what is clickable: editing is blocked while scanning or transferring. */
     private void updateControls() {
         boolean locked = running || scanning;
         addFilesButton.setDisable(locked);
@@ -712,19 +773,12 @@ public final class MainView extends BorderPane {
         destinationField.setDisable(locked);
         sourceTable.setDisable(locked);
         conflictBox.setDisable(locked);
-        threadsSpinner.setDisable(locked);
-        bufferSpinner.setDisable(locked);
-        verifyBox.setDisable(locked);
-        timestampBox.setDisable(locked);
         copyModeButton.setDisable(locked);
         moveModeButton.setDisable(locked);
-        exclusionsArea.setDisable(locked);
         startButton.setDisable(locked);
         previewButton.setDisable(locked);
         cancelButton.setDisable(!running);
     }
-
-    // ----------------------------------------------------------------- ticks
 
     private void startTicker() {
         new AnimationTimer() {
@@ -783,17 +837,7 @@ public final class MainView extends BorderPane {
         }
     }
 
-    // ------------------------------------------------------------------ misc
-
-    private void loadExclusions() {
-        exclusionsArea.setText(UserSettings.loadExclusionText());
-        updateExclusionCount();
-    }
-
-    private void updateExclusionCount() {
-        ExclusionRules rules = ExclusionRules.fromText(exclusionsArea.getText());
-        exclusionCount.setText(rules.isEmpty() ? "no patterns" : rules.size() + " pattern(s)");
-    }
+    // ------------------------------------------------------------------- misc
 
     private void openDestination() {
         Path destination = destination();
@@ -810,6 +854,18 @@ public final class MainView extends BorderPane {
         } catch (Exception e) {
             statusLabel.setText("Cannot open the folder: " + e.getMessage());
         }
+    }
+
+    private void showAbout() {
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.initOwner(stage);
+        alert.setTitle("About DexterCopy");
+        alert.setHeaderText("DexterCopy 1.1");
+        alert.setContentText("High-speed copy and move for Windows.\n\n"
+                + "Engines: Java NIO (transferTo) and Robocopy /MT.\n"
+                + "Settings: " + Settings.defaultFile());
+        alert.getDialogPane().setPrefWidth(520);
+        alert.showAndWait();
     }
 
     private void appendLog(String line) {
@@ -841,6 +897,11 @@ public final class MainView extends BorderPane {
         @Override
         public void onFileCompleted(CopyItem item) {
             filesDone.incrementAndGet();
+        }
+
+        @Override
+        public void onFilesCompleted(int count) {
+            filesDone.addAndGet(count);
         }
 
         @Override

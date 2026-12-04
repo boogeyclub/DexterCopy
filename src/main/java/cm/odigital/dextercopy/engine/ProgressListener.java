@@ -24,6 +24,13 @@ public interface ProgressListener {
     default void onFileCompleted(CopyItem item) {
     }
 
+    /**
+     * Number of files finished, for backends that cannot map output lines back to
+     * {@link CopyItem}s (Robocopy prints relative paths).
+     */
+    default void onFilesCompleted(int count) {
+    }
+
     default void onFileSkipped(CopyItem item, String reason) {
     }
 

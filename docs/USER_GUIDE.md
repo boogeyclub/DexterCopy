@@ -36,6 +36,26 @@ On Linux or macOS:
 6. **Cancel** at any time. The file currently being written is removed and no
    partial file is left behind.
 
+## Settings
+
+**Edit -> Settings...** (or the button in *This job*) holds everything that is
+not per-job:
+
+| Tab | Contents |
+| --- | --- |
+| **Performance** | Engine (Automatic / Java NIO / Robocopy), parallel workers, buffer size, SHA-256 verification, timestamps |
+| **Behaviour** | Default conflict policy, open the destination when a job finishes |
+| **Exclusions** | The rule editor - see below |
+| **About** | Version and where the settings file lives |
+
+Settings are written to `%APPDATA%\DexterCopy\settings.properties`
+(`~/.dextercopy/settings.properties` elsewhere) when you press Save. Cancel
+discards everything, including half-typed patterns.
+
+"Automatic" uses Robocopy on Windows when it can express your exclusion
+patterns, and the Java engine otherwise; the log always records which engine ran
+and why it fell back.
+
 ## Previewing a job
 
 **Preview** scans the selection without touching the disk and shows one row per
@@ -56,8 +76,19 @@ Large selections show the first 3 000 rows; the counts always cover everything.
 
 ## Exclusions
 
-The **Always exclude** card holds glob patterns, one per line. They apply to
-every copy and move and are saved automatically.
+Exclusions live in **Settings -> Exclusions**. You do not have to type syntax
+from memory:
+
+* **Quick add** checkboxes for the usual suspects (`*.tmp`, `Thumbs.db`,
+  `node_modules`, `**/build/**`, `.git`, ...).
+* **Add** your own pattern; **Remove** the selected one.
+* **Pattern guide** opens a one-page reference - names versus paths, wildcards,
+  what a MOVE does with excluded files.
+* **Does a path match?** - paste any path and it tells you which rule matched.
+* **Lock exclusions globally** makes the list read-only so every job uses it and
+  nobody can change it by accident on a shared machine.
+
+Rules apply to every copy and move.
 
 | Pattern | Excludes |
 | --- | --- |

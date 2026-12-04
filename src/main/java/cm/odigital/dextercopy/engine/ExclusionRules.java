@@ -68,6 +68,15 @@ public final class ExclusionRules {
         return rules.size();
     }
 
+    /** The patterns exactly as the user typed them, in order. */
+    public List<String> getPatterns() {
+        List<String> text = new ArrayList<>(rules.size());
+        for (Rule rule : rules) {
+            text.add(rule.text);
+        }
+        return text;
+    }
+
     /**
      * @param path the file or folder being considered
      * @param root the selected source it belongs to, may be {@code null}
@@ -86,6 +95,26 @@ public final class ExclusionRules {
             }
         }
         return false;
+    }
+
+    /**
+     * @return the first pattern that excludes {@code path}, or {@code null} when
+     *         the path is allowed. Used by the settings dialog's tester.
+     */
+    public String matchedPattern(Path path, Path root) {
+        if (rules.isEmpty() || path == null) {
+            return null;
+        }
+        String name = PathUtils.fileName(path);
+        String relative = relativeTo(path, root);
+        for (Rule rule : rules) {
+            String candidate = rule.pathRule ? relative : name;
+            if (rule.pattern.matcher(candidate).matches()
+                    || rule.pattern.matcher(candidate + "/").matches()) {
+                return rule.text;
+            }
+        }
+        return null;
     }
 
     private String relativeTo(Path path, Path root) {
