@@ -61,10 +61,24 @@ macOS / Linux:
 ./mvnw javafx:run
 ```
 
-Tests (19 of them, no display required):
+Tests (41 of them, no display required):
 
 ```bash
 ./mvnw test
+```
+
+Self-contained runtime image (no Java needed on the target machine):
+
+```bash
+./mvnw javafx:jlink
+./target/image/bin/dextercopy
+```
+
+Installer on Windows (after a jlink image exists):
+
+```bat
+jpackage --type msi --name DexterCopy --input target\image --main-jar app\DexterCopy.jar ^
+         --icon assets\logo.ico --win-shortcut --win-menu
 ```
 
 ## Using it

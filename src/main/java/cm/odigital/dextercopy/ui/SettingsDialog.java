@@ -52,7 +52,6 @@ public final class SettingsDialog {
     private final CheckBox openBox = new CheckBox("Open the destination folder when a job finishes");
 
     private final ExclusionEditor exclusions = new ExclusionEditor();
-    private final Label engineStatus = new Label();
 
     private boolean saved;
 
@@ -118,14 +117,11 @@ public final class SettingsDialog {
         engineBox.setMaxWidth(Double.MAX_VALUE);
         workersSpinner.setEditable(true);
         bufferSpinner.setEditable(true);
-        engineStatus.setWrapText(true);
-        engineStatus.getStyleClass().add("hint");
-
         GridPane grid = new GridPane();
         grid.setHgap(16);
         grid.setVgap(12);
         grid.addRow(0, label("Transfer engine"), engineBox);
-        grid.add(engineStatus, 1, 1);
+        grid.add(hint("Automatic picks Robocopy when it is available and can express your exclusions."), 1, 1);
         grid.addRow(2, label("Parallel workers"), workersSpinner);
         grid.add(hint("More workers help with many small files. 2-4 is usually best on a mechanical disk."), 1, 3);
         grid.addRow(4, label("Transfer buffer (MB)"), bufferSpinner);
