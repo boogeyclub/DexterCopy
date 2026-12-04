@@ -1,16 +1,13 @@
+/**
+ * DexterCopy - high-throughput copy / move utility.
+ *
+ * <p>{@code javafx.controls} brings in {@code javafx.graphics} (stage, scene,
+ * animation) transitively; {@code java.desktop} is needed for the "open
+ * destination" action.</p>
+ */
 module cm.odigital.dextercopy {
     requires javafx.controls;
-    requires javafx.fxml;
-    requires javafx.web;
+    requires java.desktop;
 
-    requires org.controlsfx.controls;
-    requires com.dlsc.formsfx;
-    requires net.synedra.validatorfx;
-    requires org.kordamp.ikonli.javafx;
-    requires org.kordamp.bootstrapfx.core;
-    requires eu.hansolo.tilesfx;
-    requires com.almasb.fxgl.all;
-
-    opens cm.odigital.dextercopy to javafx.fxml;
     exports cm.odigital.dextercopy;
 }

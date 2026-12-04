@@ -1,0 +1,64 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    name: compile & package (JDK 21)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Build
+        id: build
+        shell: bash
+        run: |
+          set -o pipefail
+          mvn -B -ntp package 2>&1 | tee build.log
+
+      # Turn Maven's diagnostics into check-run annotations: they are readable
+      # through the API even when the raw log download is unavailable.
+      - name: Annotate errors
+        if: failure()
+        shell: bash
+        run: |
+          echo "--- maven errors ---"
+          grep -E "^\[ERROR\]" build.log | head -40 | while IFS= read -r line; do
+            echo "::error title=maven::${line}"
+          done
+          echo "--- context ---"
+          grep -E "^\[(INFO|WARNING)\].*(Compiling|Tests run|BUILD)" build.log | tail -10 | while IFS= read -r line; do
+            echo "::warning title=context::${line}"
+          done
+          echo "--- tail ---"
+          tail -n 20 build.log | while IFS= read -r line; do
+            echo "::warning title=tail::${line}"
+          done
+          exit 1
+
+      - name: Test summary
+        if: always()
+        run: |
+          for report in target/surefire-reports/*.txt; do
+            [ -e "$report" ] && grep -H "Tests run" "$report"
+          done || true
+
+      - name: Upload jar
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dextercopy-jar
+          path: target/*.jar
+          if-no-files-found: warn
