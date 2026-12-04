@@ -30,17 +30,21 @@ jobs:
 
       # Turn Maven's diagnostics into check-run annotations: they are readable
       # through the API even when the raw log download is unavailable.
-      - name: Annotate compiler errors
+      - name: Annotate errors
         if: failure()
         shell: bash
         run: |
-          echo "--- compiler diagnostics ---"
-          grep -E "\.java:\[[0-9]+,[0-9]+\]" build.log | head -30 | while IFS= read -r line; do
-            echo "::error title=compile::$line"
+          echo "--- maven errors ---"
+          grep -E "^\[ERROR\]" build.log | head -40 | while IFS= read -r line; do
+            echo "::error title=maven::${line}"
           done
-          echo "--- test failures ---"
-          grep -E "Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAILURE|ERROR)" build.log | head -30 | while IFS= read -r line; do
-            echo "::error title=test::$line"
+          echo "--- context ---"
+          grep -E "^\[(INFO|WARNING)\].*(Compiling|Tests run|BUILD)" build.log | tail -10 | while IFS= read -r line; do
+            echo "::warning title=context::${line}"
+          done
+          echo "--- tail ---"
+          tail -n 20 build.log | while IFS= read -r line; do
+            echo "::warning title=tail::${line}"
           done
           exit 1
 
