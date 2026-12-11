@@ -1,0 +1,141 @@
+name: release-windows
+
+# Builds the Windows installer on a real Windows runner (jpackage needs WiX and
+# the Windows JavaFX natives) and publishes a GitHub release for the tag.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v (for example 1.1.0)"
+        required: true
+        default: "1.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    name: windows x64 installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Make sure WiX is available for jpackage
+        shell: bash
+        run: |
+          if ! ls "/c/Program Files (x86)/WiX Toolset v3.14/bin/candle.exe" >/dev/null 2>&1 \
+             && ! ls "/c/Program Files (x86)/WiX Toolset v3.11/bin/candle.exe" >/dev/null 2>&1; then
+            echo "WiX not found, installing"
+            choco install wixtoolset --no-progress -y || true
+          else
+            echo "WiX is already installed"
+          fi
+
+      - name: Build and collect runtime jars
+        shell: bash
+        run: |
+          set -o pipefail
+          mvn -B -ntp -DskipTests package dependency:copy-dependencies \
+              -DincludeScope=runtime -DoutputDirectory=target/lib 2>&1 | tee build.log
+
+      - name: Determine version
+        shell: bash
+        run: |
+          VERSION="1.1.0"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            VERSION="${{ inputs.version }}"
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "version is ${VERSION}"
+
+      - name: Assemble the jpackage input folder
+        shell: bash
+        run: |
+          mkdir -p target/lib
+          cp target/DexterCopy-"${VERSION}".jar target/lib/
+          ls -lh target/lib | head -20
+
+      - name: Build the .exe installer
+        shell: bash
+        run: |
+          set -o pipefail
+          jpackage --type exe \
+            --name DexterCopy \
+            --app-version "${VERSION}" \
+            --input target/lib \
+            --main-jar DexterCopy-"${VERSION}".jar \
+            --main-class cm.odigital.dextercopy.Launcher \
+            --dest target/installer \
+            --icon assets/logo.ico \
+            --vendor "O Digital" \
+            --description "High-speed file and folder copy and move for Windows" \
+            --copyright "O Digital" \
+            --win-shortcut --win-menu --win-dir-chooser \
+            --java-options "-Xmx1024m" 2>&1 | tee jpackage.log
+
+      - name: Build a portable (no-install) zip as well
+        shell: bash
+        run: |
+          set -o pipefail
+          jpackage --type app-image \
+            --name DexterCopy \
+            --app-version "${VERSION}" \
+            --input target/lib \
+            --main-jar DexterCopy-"${VERSION}".jar \
+            --main-class cm.odigital.dextercopy.Launcher \
+            --dest target/app-image \
+            --icon assets/logo.ico \
+            --vendor "O Digital" \
+            --java-options "-Xmx1024m" 2>&1 | tee jpackage-appimage.log
+          powershell -Command "Compress-Archive -Path 'target/app-image/DexterCopy' -DestinationPath 'target/installer/DexterCopy-${VERSION}-windows-x64-portable.zip' -Force"
+
+      - name: List what was produced
+        shell: bash
+        run: ls -lh target/installer
+
+      - name: Annotate failures
+        if: failure()
+        shell: bash
+        run: |
+          for log in build.log jpackage.log jpackage-appimage.log; do
+            if [ -f "$log" ]; then
+              grep -E "ERROR|error:|Failed|Exception" "$log" | head -20 | while IFS= read -r line; do
+                echo "::error title=${log}::${line}"
+              done
+            fi
+          done
+
+      - name: Upload build artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dextercopy-windows
+          path: |
+            target/installer/*.exe
+            target/installer/*.zip
+          if-no-files-found: warn
+
+      - name: Publish the GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "DexterCopy ${VERSION}" \
+            --generate-notes \
+            target/installer/*.exe target/installer/*.zip
