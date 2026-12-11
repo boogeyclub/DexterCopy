@@ -42,6 +42,17 @@ control over how hard it works the disk. DexterCopy is built around four ideas:
 - Windows long paths (`\\?\`) handled automatically
 - One retry for briefly locked files (antivirus, open documents)
 
+## Releases
+
+Each `v*` tag is built on a Windows runner by
+`.github/workflows/release-windows.yml` and published as a GitHub release with:
+
+* `DexterCopy-<version>-1.exe` - installer (Start-menu entry, desktop shortcut,
+  choosable install folder, bundled Java runtime)
+* `DexterCopy-<version>-windows-x64-portable.zip` - unzip and run, no install
+
+Pushing a tag is all it takes: `git tag v1.1.0 && git push origin v1.1.0`.
+
 ## Requirements
 
 - JDK 21 (the Maven wrapper is bundled; Maven itself is not required)
